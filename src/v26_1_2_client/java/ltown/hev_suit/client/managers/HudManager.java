@@ -655,6 +655,28 @@ public class HudManager {
             }
 
             // === Normal HUD layout (left and right anchored) ===
+            // Every element is drawn at its default spot shifted by the user's offset from the
+            // HUD editor (HudLayoutManager); its on-screen box is recorded for the editor.
+            final boolean editing = HudLayoutManager.editing;
+            HudLayoutManager.clearBounds();
+
+            // Sleep deprivation: red creeps in from the screen edges after 2 days awake.
+            renderSleepOverlay(graphics, width, height, SleepManager.getRedIntensity());
+
+            // Sleep bar sits just above the health row.
+            int sleepBarW = Math.max(40, Math.round(targetDigitH * 5.0f));
+            int sleepBarH = Math.max(3, Math.round(targetDigitH * 0.28f));
+            int sleepBarX = uiPAD;
+            int sleepBarY = uiBaseline - targetIconH - Math.max(4, Math.round(targetDigitH * 0.4f)) - sleepBarH;
+            boolean showSleep = SettingsManager.hudHealthEnabled || editing;
+            if (showSleep) {
+                int sdx = HudLayoutManager.dx(HudLayoutManager.SLEEP, width);
+                int sdy = HudLayoutManager.dy(HudLayoutManager.SLEEP, height);
+                int bx = sleepBarX + sdx, by = sleepBarY + sdy;
+                drawSleepBar(graphics, bx, by, sleepBarW, sleepBarH, PRIMARY, RED);
+                HudLayoutManager.recordBounds(HudLayoutManager.SLEEP, bx - 1, by - 1, bx + sleepBarW + 1, by + sleepBarH + 1);
+            }
+
             // Small status pips (above left row)
             java.util.ArrayList<Identifier> statusIcons = new java.util.ArrayList<>();
             java.util.ArrayList<String> statusContexts = new java.util.ArrayList<>();
@@ -682,47 +704,95 @@ public class HudManager {
                 statusIcons.add(ICON_BIOHAZARD);
                 statusContexts.add("status_biohazard_icon");
             }
+            if (statusIcons.isEmpty() && editing) {
+                // preview so the group can be grabbed in the editor
+                statusIcons.add(ICON_COLD);
+                statusContexts.add("status_cold_icon");
+                statusIcons.add(ICON_FIRE);
+                statusContexts.add("status_fire_icon");
+            }
             if (!statusIcons.isEmpty()) {
-                int statusBaseline = uiBaseline - Math.round(targetIconH + targetDigitH * 0.9f);
-                int statusX = uiPAD;
+                int statusBaseline = uiBaseline - Math.round(targetIconH + targetDigitH * 0.9f) - (showSleep ? sleepBarH + 4 : 0);
+                int statusStartX = uiPAD;
+                int statusX = statusStartX;
                 int statusSpacing = Math.max(6, Math.round(targetDigitH * 0.8f));
+                int sdx = HudLayoutManager.dx(HudLayoutManager.STATUS, width);
+                int sdy = HudLayoutManager.dy(HudLayoutManager.STATUS, height);
+                var pm = graphics.pose();
+                pm.pushMatrix();
+                pm.translate((float) sdx, (float) sdy);
                 for (int idx = 0; idx < statusIcons.size(); idx++) {
                     Identifier icon = statusIcons.get(idx);
                     String context = statusContexts.get(idx);
                     statusX += drawIconBottomAlignedScaled(graphics, icon, statusX, statusBaseline, uiIconScale * STATUS_ICON_SCALE, PRIMARY, context);
                     statusX += statusSpacing;
                 }
+                pm.popMatrix();
+                int iconH = Math.round(64 * uiIconScale * STATUS_ICON_SCALE);
+                HudLayoutManager.recordBounds(HudLayoutManager.STATUS, statusStartX + sdx, statusBaseline - iconH + sdy, statusX - statusSpacing + sdx, statusBaseline + sdy);
             }
 
-            // Flashlight gauge -- top-right corner, independent of the bottom-anchored row.
-            if (SettingsManager.hudFlashlightEnabled && LAMBDYNLIGHTS_LOADED) {
+            // Thermometer (the gauge in the top-right corner) -- shows body temperature.
+            if (SettingsManager.hudFlashlightEnabled || editing) {
                 int[] flashBaseSize = sizeOf(ICON_FLASH_EMPTY);
                 int[] flashFullSize = sizeOf(ICON_FLASH_FULL);
                 int[] flashBeamSize = sizeOf(ICON_FLASH_BEAM);
-                boolean flashOn = FlashlightManager.isOn();
-                // Always reserve room for the beam, even when off, so the casing anchors to the
-                // same screen position either way -- toggling on should only add the beam, not
-                // shift or resize the casing itself.
+                boolean flashOn = LAMBDYNLIGHTS_LOADED && FlashlightManager.isOn();
                 int flashWidthPx = Math.max(flashBaseSize[0], flashFullSize[0] + FLASH_FULL_OFFSET_X);
                 flashWidthPx = Math.max(flashWidthPx, FLASH_BEAM_OFFSET_X + flashBeamSize[0]);
                 int flashX = width - uiPAD - Math.round(flashWidthPx * uiIconScale);
                 int flashBaselineY = uiPAD + Math.round(flashBaseSize[1] * uiIconScale);
-                int flashColor = FlashlightManager.isLowBattery() ? RED : PRIMARY;
-                drawFlashlightGauge(graphics, flashX, flashBaselineY, uiIconScale, flashColor, FlashlightManager.getBattery(), flashOn);
+                int tdx = HudLayoutManager.dx(HudLayoutManager.THERMOMETER, width);
+                int tdy = HudLayoutManager.dy(HudLayoutManager.THERMOMETER, height);
+
+                float bodyTemp = BodyTemperatureManager.getBodyTemperature();
+                int thermoColor = thermometerColor(bodyTemp, PRIMARY);
+                int fillPct = Math.round(BodyTemperatureManager.getFill() * 100f);
+
+                var pm = graphics.pose();
+                pm.pushMatrix();
+                pm.translate((float) tdx, (float) tdy);
+                drawFlashlightGauge(graphics, flashX, flashBaselineY, uiIconScale, thermoColor, fillPct, flashOn);
+                String tText = String.format(java.util.Locale.ROOT, "%.1f\u00B0C", bodyTemp);
+                int gaugeW = Math.round(Math.max(flashBaseSize[0], flashFullSize[0] + FLASH_FULL_OFFSET_X) * uiIconScale);
+                int textW = client.font.width(tText);
+                int textX = flashX + (gaugeW - textW) / 2;
+                int textY = flashBaselineY + 3;
+                graphics.text(client.font, tText, textX, textY, withOpacity(thermoColor, 0.85f), false);
+                pm.popMatrix();
+
+                int boxX2 = flashX + Math.round(flashWidthPx * uiIconScale);
+                int boxY1 = flashBaselineY - Math.round(flashBaseSize[1] * uiIconScale);
+                HudLayoutManager.recordBounds(HudLayoutManager.THERMOMETER, Math.min(flashX, textX) + tdx, boxY1 + tdy, boxX2 + tdx, textY + 9 + tdy);
             }
 
-            // Left row: health and armor
+            // Left row: health and armor (each one can be moved on its own)
             int xLeft = uiPAD;
-            if (SettingsManager.hudHealthEnabled) {
-                int healthColor = (hp < 20) ? RED : PRIMARY;
+            int rowTop = uiBaseline - targetIconH - 2;
+            int digitsBaseRow = uiBaseline - Math.round(2 * uiDigitScale) + Math.round(HudTuning.digitBaselineOffsetY * uiDigitScale);
+            int healthColor = (hp < 20) ? RED : PRIMARY;
+            if (SettingsManager.hudHealthEnabled || editing) {
+                int hdx = HudLayoutManager.dx(HudLayoutManager.HEALTH, width);
+                int hdy = HudLayoutManager.dy(HudLayoutManager.HEALTH, height);
+                var pm = graphics.pose();
+                pm.pushMatrix();
+                pm.translate((float) hdx, (float) hdy);
+                int start = xLeft;
                 xLeft += drawIconBottomAlignedScaled(graphics, ICON_HEALTH, xLeft, uiBaseline, uiIconScale, healthColor, "health_icon") + uiGAP;
-                int healthDigitsBase = uiBaseline - Math.round(2 * uiDigitScale) + Math.round(HudTuning.digitBaselineOffsetY * uiDigitScale);
-                xLeft += drawDigitStringScaled(graphics, Integer.toString(hp), xLeft, healthDigitsBase, uiDigitScale, healthColor, "health_digits");
+                xLeft += drawDigitStringScaled(graphics, Integer.toString(hp), xLeft, digitsBaseRow, uiDigitScale, healthColor, "health_digits");
+                pm.popMatrix();
+                HudLayoutManager.recordBounds(HudLayoutManager.HEALTH, start + hdx, rowTop + hdy, xLeft + hdx, uiBaseline + 2 + hdy);
             }
-            if (SettingsManager.hudArmorEnabled) {
-                int armorDigitsBase = uiBaseline - Math.round(2 * uiDigitScale) + Math.round(HudTuning.digitBaselineOffsetY * uiDigitScale);
+            if (SettingsManager.hudArmorEnabled || editing) {
+                int adx = HudLayoutManager.dx(HudLayoutManager.ARMOR, width);
+                int ady = HudLayoutManager.dy(HudLayoutManager.ARMOR, height);
                 int armorPctClamped = Math.max(0, armorPct);
-                if (SettingsManager.hudHealthEnabled) {
+                var pm = graphics.pose();
+                pm.pushMatrix();
+                pm.translate((float) adx, (float) ady);
+                int start = xLeft;
+                int top = rowTop;
+                if (SettingsManager.hudHealthEnabled || editing) {
                     int baseBarX1 = xLeft + Math.max(4, Math.round(targetDigitH * 0.25f));
                     int barX1 = baseBarX1 + Math.round(HudTuning.healthArmorDividerOffsetX * uiDigitScale);
                     int barWidth = Math.max(1, Math.round(HudTuning.healthArmorDividerWidth * uiDigitScale));
@@ -731,19 +801,28 @@ public class HudManager {
                     int barTop = baseTop + Math.round(HudTuning.healthArmorDividerTopOffset * uiDigitScale);
                     int barHeight = Math.max(1, Math.round(HudTuning.healthArmorDividerHeight * uiDigitScale));
                     int barBot = barTop + barHeight + Math.round(HudTuning.healthArmorDividerBottomOffset * uiDigitScale);
-                    ((GuiGraphicsExtractor) graphics).fill(barX1, barTop, barX2, barBot, withOpacity(PRIMARY, HUD_OPACITY));
+                    graphics.fill(barX1, barTop, barX2, barBot, withOpacity(PRIMARY, HUD_OPACITY));
+                    start = barX1;
+                    top = Math.min(top, barTop);
                     xLeft = barX2 + uiCOL_GAP;
                 }
                 xLeft += drawArmorGauge(graphics, xLeft, uiBaseline, uiIconScale, PRIMARY, armorPctClamped) + uiGAP;
-                drawDigitStringScaled(graphics, Integer.toString(armorPctClamped), xLeft, armorDigitsBase, uiDigitScale, PRIMARY, "armor_digits");
+                int end = xLeft + drawDigitStringScaled(graphics, Integer.toString(armorPctClamped), xLeft, digitsBaseRow, uiDigitScale, PRIMARY, "armor_digits");
+                pm.popMatrix();
+                HudLayoutManager.recordBounds(HudLayoutManager.ARMOR, start + adx, top + ady, end + adx, uiBaseline + 2 + ady);
             }
 
             // Right: ammo (reserve | divider | loaded)
-            if (SettingsManager.hudAmmoEnabled && !mainHand.isEmpty()) {
+            if (SettingsManager.hudAmmoEnabled && (!mainHand.isEmpty() || editing)) {
+                int mdx = HudLayoutManager.dx(HudLayoutManager.AMMO, width);
+                int mdy = HudLayoutManager.dy(HudLayoutManager.AMMO, height);
+                var pm = graphics.pose();
+                pm.pushMatrix();
+                pm.translate((float) mdx, (float) mdy);
                 int rWidth = measureDigitString(rStr, uiDigitScale);
                 int dividerGap = Math.max(6, Math.round(targetDigitH * 0.45f));
                 int startR = width - uiPAD - rWidth;
-                int digitsBase = uiBaseline - Math.round(2 * uiDigitScale) + Math.round(HudTuning.digitBaselineOffsetY * uiDigitScale);
+                int digitsBase = digitsBaseRow;
                 drawDigitStringScaled(graphics, rStr, startR, digitsBase, uiDigitScale, PRIMARY, "ammo_right_digits");
 
                 int barX1 = startR - dividerGap + Math.round(HudTuning.ammoDividerOffsetX * uiDigitScale);
@@ -753,13 +832,14 @@ public class HudManager {
                 int barTop = baseTop + Math.round(HudTuning.ammoDividerTopOffset * uiDigitScale);
                 int barHeight = Math.max(1, Math.round(HudTuning.ammoDividerHeight * uiDigitScale));
                 int barBot = barTop + barHeight + Math.round(HudTuning.ammoDividerBottomOffset * uiDigitScale);
-                ((GuiGraphicsExtractor) graphics).fill(barX1, barTop, barX2, barBot, withOpacity(PRIMARY, HUD_OPACITY));
+                graphics.fill(barX1, barTop, barX2, barBot, withOpacity(PRIMARY, HUD_OPACITY));
 
                 int lWidth = measureDigitString(lStr, uiDigitScale);
                 int startL = barX1 - Math.max(6, Math.round(targetDigitH * 0.35f)) - lWidth;
                 drawDigitStringScaled(graphics, lStr, startL, digitsBase, uiDigitScale, PRIMARY, "ammo_left_digits");
+                pm.popMatrix();
+                HudLayoutManager.recordBounds(HudLayoutManager.AMMO, startL + mdx, Math.min(barTop, rowTop) + mdy, width - uiPAD + mdx, Math.max(barBot, uiBaseline + 2) + mdy);
             }
-
             // Render damage indicators
             if (SettingsManager.damageIndicatorsEnabled) {
                 renderDamageIndicators(graphics, client);
@@ -786,6 +866,88 @@ public class HudManager {
             }
             // removed unused armor flash state
         });
+    }
+
+    // === Thermometer / sleep helpers ===
+
+    private static int lerpColor(int a, int b, float t) {
+        t = Math.max(0f, Math.min(1f, t));
+        int aa = (a >>> 24) & 0xFF, ar = (a >> 16) & 0xFF, ag = (a >> 8) & 0xFF, ab = a & 0xFF;
+        int ba = (b >>> 24) & 0xFF, br = (b >> 16) & 0xFF, bg = (b >> 8) & 0xFF, bb = b & 0xFF;
+        int ra = Math.round(aa + (ba - aa) * t), rr = Math.round(ar + (br - ar) * t);
+        int rg = Math.round(ag + (bg - ag) * t), rb = Math.round(ab + (bb - ab) * t);
+        return (ra << 24) | (rr << 16) | (rg << 8) | rb;
+    }
+
+    /** HUD colour near normal temperature, shifting to blue when cold and red when hot. */
+    private static int thermometerColor(float body, int primary) {
+        if (body < 36.0f) return lerpColor(primary, 0xFF5AB4FF, (36.0f - body) / 1.5f);
+        if (body > 37.2f) return lerpColor(primary, 0xFFFF3020, (body - 37.2f) / 1.6f);
+        return primary;
+    }
+
+    private static void drawSleepBar(GuiGraphicsExtractor g, int x, int y, int w, int h, int primary, int red) {
+        float energy = SleepManager.getEnergy();
+        boolean exhausted = SleepManager.getAwakeTicks() > SleepManager.TIRED_AFTER;
+        int frameColor = withOpacity(exhausted ? red : primary, HUD_OPACITY);
+        if (exhausted) {
+            // blink the frame once a second when you're overdue for sleep
+            long ms = System.currentTimeMillis() % 1000L;
+            if (ms > 600L) frameColor = withOpacity(red, HUD_OPACITY * 0.35f);
+        }
+        // background
+        g.fill(x, y, x + w, y + h, 0x55000000);
+        // fill
+        int fillW = Math.round((w - 2) * energy);
+        if (fillW > 0) {
+            int fillColor = energy < 0.25f ? red : primary;
+            g.fill(x + 1, y + 1, x + 1 + fillW, y + h - 1, withOpacity(fillColor, HUD_OPACITY));
+        }
+        // 1px frame
+        g.fill(x - 1, y - 1, x + w + 1, y, frameColor);
+        g.fill(x - 1, y + h, x + w + 1, y + h + 1, frameColor);
+        g.fill(x - 1, y, x, y + h, frameColor);
+        g.fill(x + w, y, x + w + 1, y + h, frameColor);
+    }
+
+    /**
+     * Red creeping in from the edges. intensity 0 = nothing, 1 = the whole screen is red.
+     */
+    private static void renderSleepOverlay(GuiGraphicsExtractor g, int w, int h, float intensity) {
+        if (intensity <= 0f) return;
+        // slow "pulse" so it feels alive (stops once the screen is fully red)
+        float pulse = intensity >= 1f ? 1f : 0.88f + 0.12f * (float) Math.sin(System.currentTimeMillis() / 700.0);
+
+        // 1) a tint over the whole screen that grows towards solid red at the end
+        float global = (float) Math.pow(intensity, 2.5);
+        int ga = Math.max(0, Math.min(255, Math.round(global * 255f)));
+        if (ga > 0) g.fill(0, 0, w, h, (ga << 24) | 0x00B00000);
+
+        // 2) a soft vignette creeping in from the edges
+        float reach = 0.12f + 0.88f * intensity;
+        float maxAlpha = (0.55f + 0.45f * intensity) * pulse;
+        int steps = 32;
+        float bandX = (w / 2f) * reach / steps;
+        float bandY = (h / 2f) * reach / steps;
+        for (int k = 0; k < steps; k++) {
+            float frac = k / (float) steps;
+            float a = maxAlpha * (float) Math.pow(1f - frac, 1.3);
+            int alpha = Math.max(0, Math.min(255, Math.round(a * 255f)));
+            if (alpha == 0) continue;
+            int color = (alpha << 24) | 0x00B00000;
+            int x1 = Math.round(k * bandX), y1 = Math.round(k * bandY);
+            int x2 = w - x1, y2 = h - y1;
+            int ix1 = Math.round((k + 1) * bandX), iy1 = Math.round((k + 1) * bandY);
+            int ix2 = w - ix1, iy2 = h - iy1;
+            if (iy1 > y1) {
+                g.fill(x1, y1, x2, iy1, color);   // top
+                g.fill(x1, iy2, x2, y2, color);   // bottom
+            }
+            if (ix1 > x1) {
+                g.fill(x1, iy1, ix1, iy2, color); // left
+                g.fill(ix2, iy1, x2, iy2, color); // right
+            }
+        }
     }
 
     public static int getScaledArmorValue(Player player) {

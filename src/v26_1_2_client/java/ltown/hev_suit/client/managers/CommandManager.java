@@ -30,6 +30,23 @@ public class CommandManager {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
             LiteralArgumentBuilder<FabricClientCommandSource> root = ClientCommands.literal("hev");
             root.then(buildConfigCommand());
+            root.then(ClientCommands.literal("hudedit").executes(context -> {
+                Minecraft mc = Minecraft.getInstance();
+                mc.execute(() -> mc.setScreen(new ltown.hev_suit.client.screen.HudEditScreen(null)));
+                return 1;
+            }));
+            root.then(ClientCommands.literal("sleep")
+                    .then(ClientCommands.literal("reset").executes(context -> {
+                        SleepManager.setAwakeTicks(0L);
+                        sendPrimaryFeedback(context.getSource(), "Sleep timer reset.");
+                        return 1;
+                    }))
+                    .then(ClientCommands.literal("days").then(ClientCommands.argument("days", com.mojang.brigadier.arguments.FloatArgumentType.floatArg(0f, 10f)).executes(context -> {
+                        float d = com.mojang.brigadier.arguments.FloatArgumentType.getFloat(context, "days");
+                        SleepManager.setAwakeTicks((long) (d * SleepManager.TICKS_PER_DAY));
+                        sendPrimaryFeedback(context.getSource(), "Awake time set to " + d + " days.");
+                        return 1;
+                    }))));
             root.then(buildToggleCommands());
             root.then(buildEditCommands());
             root.then(buildListQueueCommand());
