@@ -1,0 +1,8 @@
+{
+  "key.category.hev_suit.config": "HEV Suit",
+  "key.hev_suit.open_config": "Открыть настройки HEV",
+  "key.hev_suit.toggle_flashlight": "Фонарик",
+  "key.hev_suit.hud_editor": "Переместить элементы HUD",
+  "hev_suit.config.title": "Настройки костюма HEV",
+  "hev_suit.config.subtitle": "Включайте и выключайте системы костюма. Сохраняется сразу."
+}
