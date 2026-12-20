@@ -12,6 +12,10 @@ import ltown.hev_suit.client.managers.HudManager;
 import ltown.hev_suit.client.managers.ResourcePackManager;
 import ltown.hev_suit.client.managers.SettingsManager;
 import ltown.hev_suit.client.managers.SoundManager;
+import ltown.hev_suit.client.managers.BodyTemperatureManager;
+import ltown.hev_suit.client.managers.SleepManager;
+import ltown.hev_suit.client.managers.HudLayoutManager;
+import ltown.hev_suit.client.managers.HudEditorKey;
 public class Hev_suitClient implements ClientModInitializer {
 
     private static final Logger LOGGER = LogManager.getLogger("Hev_suitClient");
@@ -35,6 +39,10 @@ public class Hev_suitClient implements ClientModInitializer {
         CommandManager.registerToggleCommands();
         HudManager.registerHud();
         FlashlightManager.registerFlashlight();
+        HudLayoutManager.load();
+        BodyTemperatureManager.register();
+        SleepManager.register();
+        HudEditorKey.register();
         LOGGER.debug("HEV Suit Client Initialized");
     }
 }
