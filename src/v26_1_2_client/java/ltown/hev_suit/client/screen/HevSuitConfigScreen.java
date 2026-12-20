@@ -92,7 +92,7 @@ public class HevSuitConfigScreen extends Screen {
                                 new ConfigToggle(Component.literal("HUD Health"), Component.literal("Show your health converted to 100 to 0 on screen"), () -> SettingsManager.hudHealthEnabled, value -> SettingsManager.hudHealthEnabled = value),
                                 new ConfigToggle(Component.literal("HUD Armor"), Component.literal("Show your armor durability and protective value on screen."), () -> SettingsManager.hudArmorEnabled, value -> SettingsManager.hudArmorEnabled = value),
                                 new ConfigToggle(Component.literal("HUD Ammo"), Component.literal("Show the amount of blocks you are holding and how much is in your inventory."), () -> SettingsManager.hudAmmoEnabled, value -> SettingsManager.hudAmmoEnabled = value),
-                                new ConfigToggle(Component.literal("HUD Flashlight"), Component.literal("Show the flashlight battery gauge in the top-right corner."), () -> SettingsManager.hudFlashlightEnabled, value -> SettingsManager.hudFlashlightEnabled = value),
+                                new ConfigToggle(Component.literal("HUD Thermometer"), Component.literal("Show the body temperature thermometer in the top-right corner."), () -> SettingsManager.hudFlashlightEnabled, value -> SettingsManager.hudFlashlightEnabled = value),
                                 new ConfigToggle(Component.literal("Damage Indicators"), Component.literal("Show directional hit indicators when you take damage."), () -> SettingsManager.damageIndicatorsEnabled, value -> SettingsManager.damageIndicatorsEnabled = value),
                                 new ConfigToggle(Component.literal("Threat Indicators"), Component.literal("Show directional indicators pointing to where hostile entitys are."), () -> SettingsManager.threatIndicatorsEnabled, value -> SettingsManager.threatIndicatorsEnabled = value)
                         ),
@@ -165,6 +165,15 @@ public class HevSuitConfigScreen extends Screen {
             this.addRenderableWidget(button);
             registerTooltip(button, section.description());
         }
+
+        Button moveHudButton = Button.builder(Component.literal("Переместить HUD"), press -> {
+                    SettingsManager.saveSettings();
+                    if (this.minecraft != null) this.minecraft.setScreen(new HudEditScreen(this));
+                })
+                .bounds(startX, startY + this.sections.size() * verticalSpacing, buttonWidth, buttonHeight)
+                .build();
+        this.addRenderableWidget(moveHudButton);
+        registerTooltip(moveHudButton, Component.literal("Свободно перетащить здоровье, броню, патроны, градусник, шкалу сна и статусы."));
 
         Button doneButton = Button.builder(Component.translatable("gui.done"), button -> this.onClose())
                 .bounds(this.width / 2 - 80, this.height - 32, 160, 20)
